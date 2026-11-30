@@ -68,8 +68,7 @@ Chạy tệp `supabase/schema.sql` trong **Supabase Dashboard → SQL Editor**.
 Cả hai endpoint đều cấu hình `export const dynamic = "force-dynamic"` để tránh cache dữ liệu cũ.
 
 ### `GET /api/attendance`
-- Trả về tối đa **50 bản ghi mới nhất** sắp xếp theo `created_at DESC`.
-- Phản hồi `200 OK`: `{ "data": AttendanceRecord[] }`.
+- Đã đóng truy vấn công khai (trả về `403`) để bảo mật dữ liệu nhân viên. Trang chấm công (`/`) tự lưu lịch sử cá nhân ngay vào `localStorage` (`attendance_local_history`) sau mỗi lần `POST` thành công; dữ liệu tổng hợp toàn công ty chỉ truy cập qua `/admin`.
 
 ### `POST /api/attendance`
 - **Payload yêu cầu:**

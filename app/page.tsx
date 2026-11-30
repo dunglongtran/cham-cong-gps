@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -10,12 +10,14 @@ import {
   LogIn,
   LogOut,
   MapPin,
-  RefreshCw,
+  Trash2,
   User,
 } from "lucide-react";
 import type { AttendanceAction, AttendanceRecord } from "@/lib/supabase";
 
-const STORAGE_KEY = "attendance_employee_name";
+const NAME_STORAGE_KEY = "attendance_employee_name";
+const HISTORY_STORAGE_KEY = "attendance_local_history";
+const MAX_LOCAL_HISTORY = 20;
 
 interface ClockDisplay {
   time: string;
@@ -65,7 +67,6 @@ export default function AttendancePage() {
   const [clock, setClock] = useState<ClockDisplay | null>(null);
   const [employeeName, setEmployeeName] = useState<string>("");
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [loadingMessage, setLoadingMessage] = useState<string>("");
   const [activeAction, setActiveAction] = useState<AttendanceAction | null>(
@@ -83,58 +84,58 @@ export default function AttendancePage() {
     return () => clearInterval(timer);
   }, []);
 
-  // Tự động đọc tên nhân viên đã lưu từ localStorage khi mở trang
+  // Tự động đọc tên nhân viên và lịch sử chấm công cá nhân từ localStorage
   useEffect(() => {
     try {
-      const savedName = localStorage.getItem(STORAGE_KEY);
+      const savedName = localStorage.getItem(NAME_STORAGE_KEY);
       if (savedName) {
         setEmployeeName(savedName);
       }
-    } catch {
-      // Bỏ qua nếu trình duyệt chặn truy cập localStorage
-    }
-  }, []);
 
-  // Tải danh sách 50 bản ghi chấm công gần nhất
-  const fetchHistory = useCallback(async () => {
-    setIsLoadingHistory(true);
-    try {
-      const response = await fetch("/api/attendance", {
-        method: "GET",
-        cache: "no-store",
-      });
-      const result = (await response.json()) as {
-        data?: AttendanceRecord[];
-        error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(result.error || "Không thể tải lịch sử chấm công.");
+      const savedHistory = localStorage.getItem(HISTORY_STORAGE_KEY);
+      if (savedHistory) {
+        const parsed = JSON.parse(savedHistory) as AttendanceRecord[];
+        if (Array.isArray(parsed)) {
+          setRecords(parsed);
+        }
       }
-
-      setRecords(result.data ?? []);
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Lỗi kết nối khi tải lịch sử chấm công.";
-      setFeedback({ type: "error", message });
-    } finally {
-      setIsLoadingHistory(false);
+    } catch {
+      // Bỏ qua nếu trình duyệt chặn truy cập localStorage hoặc dữ liệu lỗi
     }
   }, []);
-
-  useEffect(() => {
-    void fetchHistory();
-  }, [fetchHistory]);
 
   // Lưu tên ngay lập tức vào localStorage khi người dùng nhập
   const handleNameChange = (value: string) => {
     setEmployeeName(value);
     try {
-      localStorage.setItem(STORAGE_KEY, value);
+      localStorage.setItem(NAME_STORAGE_KEY, value);
     } catch {
       // Bỏ qua nếu không thể ghi localStorage
+    }
+  };
+
+  // Lưu bản ghi mới vào danh sách localStorage (tối đa 20 lượt gần nhất trên thiết bị)
+  const saveRecordToLocalHistory = (newRecord: AttendanceRecord) => {
+    setRecords((prev) => {
+      const updated = [
+        newRecord,
+        ...prev.filter((item) => item.id !== newRecord.id),
+      ].slice(0, MAX_LOCAL_HISTORY);
+      try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // Bỏ qua nếu bộ nhớ trình duyệt đầy
+      }
+      return updated;
+    });
+  };
+
+  const handleClearLocalHistory = () => {
+    setRecords([]);
+    try {
+      localStorage.removeItem(HISTORY_STORAGE_KEY);
+    } catch {
+      // Bỏ qua lỗi localStorage
     }
   };
 
@@ -211,12 +212,15 @@ export default function AttendancePage() {
       // Chuẩn hóa lại tên hiển thị trong ô nhập & localStorage sau khi thành công
       handleNameChange(cleanedName);
 
+      // Lưu kết quả chấm công vừa được server xác nhận vào localStorage
+      if (result.data) {
+        saveRecordToLocalHistory(result.data);
+      }
+
       setFeedback({
         type: "success",
         message: result.message || "Chấm công thành công!",
       });
-
-      await fetchHistory();
     } catch (err) {
       if (
         typeof err === "object" &&
@@ -362,35 +366,27 @@ export default function AttendancePage() {
           )}
         </section>
 
-        {/* Danh sách lịch sử chấm công gần đây */}
+        {/* Lịch sử chấm công lưu cục bộ trên thiết bị */}
         <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-base font-bold text-slate-800">
-              Lịch sử chấm công gần đây
+              Lịch sử chấm công trên thiết bị này
             </h2>
-            <button
-              type="button"
-              onClick={() => void fetchHistory()}
-              disabled={isLoadingHistory}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/70 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${
-                  isLoadingHistory ? "animate-spin" : ""
-                }`}
-              />
-              Làm mới
-            </button>
+            {records.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearLocalHistory}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-200/70 hover:text-slate-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Xóa hiển thị
+              </button>
+            )}
           </div>
 
-          {isLoadingHistory && records.length === 0 ? (
+          {records.length === 0 ? (
             <div className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500 border border-slate-200">
-              <Loader2 className="mx-auto h-5 w-5 animate-spin text-slate-400 mb-2" />
-              Đang tải dữ liệu...
-            </div>
-          ) : records.length === 0 ? (
-            <div className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500 border border-slate-200">
-              Chưa có lượt chấm công nào được ghi nhận.
+              Chưa có lượt chấm công nào được lưu trên thiết bị này.
             </div>
           ) : (
             <ul className="space-y-2.5">

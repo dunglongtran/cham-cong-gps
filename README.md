@@ -7,7 +7,7 @@
 - Lưu tự động **Họ tên / Mã nhân viên** vào `localStorage`.
 - Xác thực vị trí GPS (`enableHighAccuracy: true`, `timeout: 15000`, `maximumAge: 0`) và tính khoảng cách bằng công thức Haversine (Geofencing).
 - Chống gian lận thời gian (bắt thời gian chuẩn từ Server) và chống bấm đúp trong 2 phút (`429`).
-- Hiển thị lịch sử 50 bản ghi gần nhất kèm khoảng cách, sai số GPS và liên kết Google Maps.
+- Lưu trực tiếp tối đa 20 lượt chấm công gần nhất của thiết bị vào `localStorage` (không gọi lại server, không lộ lịch sử của người khác). Toàn bộ lịch sử công ty chỉ xem trong trang `/admin`.
 - **Trang Quản trị (`/admin`):** Đăng nhập bằng mật khẩu `ADMIN_PASSWORD`, lọc theo tên/ngày/trạng thái, thống kê nhanh, xem thiết bị, xóa bản ghi nhầm và xuất file CSV mở chuẩn tiếng Việt trên Excel.
 
 ## Hướng dẫn cài đặt và chạy cục bộ

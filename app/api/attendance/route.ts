@@ -68,38 +68,17 @@ function formatVietnamTime(date: Date): string {
 }
 
 /**
- * GET /api/attendance - Lấy 50 bản ghi chấm công mới nhất
+ * GET /api/attendance - Đóng truy vấn công khai để bảo mật dữ liệu nhân viên
+ * Lịch sử tổng hợp chỉ xem qua /api/admin/attendance (có mật khẩu ADMIN_PASSWORD)
  */
 export async function GET() {
-  try {
-    const supabase = getSupabaseServerClient();
-
-    const { data, error } = await supabase
-      .from("attendance")
-      .select(
-        "id, employee_name, employee_name_normalized, action, latitude, longitude, accuracy, distance_meters, server_time_iso, server_time_vn, user_agent, created_at"
-      )
-      .order("created_at", { ascending: false })
-      .limit(50);
-
-    if (error) {
-      console.error("Supabase GET error:", error);
-      return NextResponse.json(
-        { error: "Không thể tải lịch sử chấm công từ cơ sở dữ liệu." },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      data: (data as AttendanceRecord[]) ?? [],
-    });
-  } catch (err) {
-    console.error("GET /api/attendance unexpected error:", err);
-    return NextResponse.json(
-      { error: "Lỗi cấu hình máy chủ khi tải lịch sử chấm công." },
-      { status: 500 }
-    );
-  }
+  return NextResponse.json(
+    {
+      error:
+        "Không hỗ trợ xem danh sách công khai. Vui lòng sử dụng trang quản trị /admin.",
+    },
+    { status: 403 }
+  );
 }
 
 /**
