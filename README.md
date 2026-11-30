@@ -43,9 +43,9 @@ Chạy trực tiếp script đã cấu hình sẵn:
 Script sẽ tự động liên kết project Vercel, đẩy toàn bộ biến môi trường từ `.env.local` lên môi trường `production` và deploy bản chính thức.
 
 ### Cách 2: 1-Click qua nút Deploy trên GitHub
-Sau khi đẩy mã nguồn lên GitHub, thay `<GITHUB_REPO_URL>` bằng đường dẫn repo của bạn để mở trang deploy 1-click trên Vercel:
+Bấm trực tiếp nút dưới đây để clone và deploy lên Vercel:
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=<GITHUB_REPO_URL>&env=NEXT_PUBLIC_SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,OFFICE_LAT,OFFICE_LNG,MAX_DISTANCE_METERS,ADMIN_PASSWORD&envDescription=Cau%20hinh%20Supabase%2C%20toa%20do%20van%20phong%20va%20mat%20khau%20quan%20tri)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/dunglongtran/cham-cong-gps&env=NEXT_PUBLIC_SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,OFFICE_LAT,OFFICE_LNG,MAX_DISTANCE_METERS,ADMIN_PASSWORD&envDescription=Cau%20hinh%20Supabase%2C%20toa%20do%20van%20phong%20va%20mat%20khau%20quan%20tri)
 
 ### Cách 3: Import thủ công
 1. Đẩy mã nguồn lên GitHub / GitLab.
