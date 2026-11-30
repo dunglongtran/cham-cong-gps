@@ -317,7 +317,7 @@ export default function AttendancePage() {
               ) : (
                 <LogIn className="h-5 w-5" />
               )}
-              <span>CHECK IN (Vào ca)</span>
+              <span>CHECK IN <br /> (Giờ Vào)</span>
             </button>
 
             <button
@@ -331,7 +331,7 @@ export default function AttendancePage() {
               ) : (
                 <LogOut className="h-5 w-5" />
               )}
-              <span>CHECK OUT (Tan ca)</span>
+              <span>CHECK OUT <br /> (Giờ Ra)</span>
             </button>
           </div>
 
@@ -350,11 +350,10 @@ export default function AttendancePage() {
           {feedback && !isSubmitting && (
             <div
               role="alert"
-              className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${
-                feedback.type === "success"
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                  : "bg-red-50 border-red-200 text-red-800"
-              }`}
+              className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${feedback.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-red-50 border-red-200 text-red-800"
+                }`}
             >
               {feedback.type === "success" ? (
                 <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
@@ -411,11 +410,10 @@ export default function AttendancePage() {
                       </div>
 
                       <span
-                        className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
-                          isCheckIn
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-orange-100 text-orange-700"
-                        }`}
+                        className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${isCheckIn
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-orange-100 text-orange-700"
+                          }`}
                       >
                         {record.action}
                       </span>
