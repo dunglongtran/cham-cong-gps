@@ -2,10 +2,35 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
 export type AttendanceAction = "CHECK_IN" | "CHECK_OUT";
 
+export interface DepartmentRecord {
+  id: string;
+  name: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeRecord {
+  id: string;
+  employee_code: string | null;
+  full_name: string;
+  full_name_normalized: string;
+  department_id: string | null;
+  department: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface AttendanceRecord {
   id: string;
+  employee_id: string | null;
+  employee_code: string | null;
   employee_name: string;
   employee_name_normalized: string;
+  department_id: string | null;
+  department: string | null;
   action: AttendanceAction;
   latitude: number;
   longitude: number;

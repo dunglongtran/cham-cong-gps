@@ -1,36 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
+import { FALLBACK_DEPARTMENT } from "@/lib/departments";
 import {
   AttendanceAction,
   AttendanceRecord,
   getSupabaseServerClient,
 } from "@/lib/supabase";
 
-// Đảm bảo API luôn trả dữ liệu mới nhất, không bị Next.js cache
 export const dynamic = "force-dynamic";
 
-const DUPLICATE_WINDOW_MS = 2 * 60 * 1000; // 2 phút
+const DUPLICATE_WINDOW_MS = 2 * 60 * 1000;
 const DEFAULT_MAX_DISTANCE_METERS = 150;
 const EARTH_RADIUS_METERS = 6371000;
 
 interface AttendanceRequestBody {
+  employee_id?: unknown;
+  employee_code?: unknown;
   employee_name?: unknown;
+  department?: unknown;
   action?: unknown;
   latitude?: unknown;
   longitude?: unknown;
   accuracy?: unknown;
 }
 
-function normalizeEmployeeName(rawName: string): string {
-  return rawName.trim().replace(/\s+/g, " ");
+function normalizeText(raw: string): string {
+  return raw.trim().replace(/\s+/g, " ");
 }
 
 function toRadians(degrees: number): number {
   return (degrees * Math.PI) / 180;
 }
 
-/**
- * Tính khoảng cách giữa 2 tọa độ GPS bằng công thức Haversine (đơn vị: mét)
- */
 function calculateHaversineDistanceMeters(
   lat1: number,
   lng1: number,
@@ -51,9 +51,6 @@ function calculateHaversineDistanceMeters(
   return Math.round(EARTH_RADIUS_METERS * c);
 }
 
-/**
- * Định dạng thời gian theo múi giờ Việt Nam (Asia/Ho_Chi_Minh)
- */
 function formatVietnamTime(date: Date): string {
   return new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -67,10 +64,6 @@ function formatVietnamTime(date: Date): string {
   }).format(date);
 }
 
-/**
- * GET /api/attendance - Đóng truy vấn công khai để bảo mật dữ liệu nhân viên
- * Lịch sử tổng hợp chỉ xem qua /api/admin/attendance (có mật khẩu ADMIN_PASSWORD)
- */
 export async function GET() {
   return NextResponse.json(
     {
@@ -81,9 +74,6 @@ export async function GET() {
   );
 }
 
-/**
- * POST /api/attendance - Ghi nhận chấm công mới
- */
 export async function POST(request: NextRequest) {
   try {
     let body: AttendanceRequestBody;
@@ -96,15 +86,66 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. Kiểm tra và chuẩn hóa tên nhân viên
-    if (typeof body.employee_name !== "string") {
-      return NextResponse.json(
-        { error: "Vui lòng nhập Họ tên hoặc Mã nhân viên." },
-        { status: 400 }
-      );
+    const supabase = getSupabaseServerClient();
+
+    let resolvedEmployeeId: string | null = null;
+    let resolvedEmployeeCode: string | null =
+      typeof body.employee_code === "string" && body.employee_code.trim()
+        ? normalizeText(body.employee_code)
+        : null;
+    let cleanedName =
+      typeof body.employee_name === "string"
+        ? normalizeText(body.employee_name)
+        : "";
+    let resolvedDepartment =
+      typeof body.department === "string" && body.department.trim()
+        ? normalizeText(body.department)
+        : FALLBACK_DEPARTMENT;
+    let resolvedDepartmentId: string | null = null;
+
+    if (typeof body.employee_id === "string" && body.employee_id.trim()) {
+      const { data: matchedEmployee, error: empError } = await supabase
+        .from("employees")
+        .select("id, employee_code, full_name, department_id, department, is_active")
+        .eq("id", body.employee_id.trim())
+        .maybeSingle();
+
+      if (empError) {
+        console.error("Lookup employee error:", empError);
+        return NextResponse.json(
+          { error: "Không thể xác thực thông tin nhân viên trên máy chủ." },
+          { status: 500 }
+        );
+      }
+
+      if (!matchedEmployee || !matchedEmployee.is_active) {
+        return NextResponse.json(
+          {
+            error:
+              "Nhân viên không tồn tại hoặc đã ngừng hoạt động. Vui lòng chọn lại tên.",
+          },
+          { status: 400 }
+        );
+      }
+
+      resolvedEmployeeId = matchedEmployee.id;
+      resolvedEmployeeCode = matchedEmployee.employee_code;
+      cleanedName = normalizeText(matchedEmployee.full_name);
+      resolvedDepartmentId = matchedEmployee.department_id ?? null;
+      resolvedDepartment = normalizeText(matchedEmployee.department);
+    } else if (resolvedDepartment) {
+      // Tra department_id nếu phòng ban có trong bảng departments
+      const { data: matchedDept } = await supabase
+        .from("departments")
+        .select("id, name")
+        .ilike("name", resolvedDepartment)
+        .maybeSingle();
+      if (matchedDept) {
+        resolvedDepartmentId = matchedDept.id;
+        resolvedDepartment = matchedDept.name;
+      }
     }
 
-    const cleanedName = normalizeEmployeeName(body.employee_name);
     if (cleanedName.length < 2) {
       return NextResponse.json(
         { error: "Họ tên / Mã nhân viên phải có ít nhất 2 ký tự." },
@@ -119,7 +160,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Kiểm tra loại thao tác
     if (body.action !== "CHECK_IN" && body.action !== "CHECK_OUT") {
       return NextResponse.json(
         {
@@ -131,7 +171,6 @@ export async function POST(request: NextRequest) {
     }
     const action: AttendanceAction = body.action;
 
-    // 3. Kiểm tra tọa độ GPS
     const latitude = Number(body.latitude);
     const longitude = Number(body.longitude);
     const rawAccuracy =
@@ -158,7 +197,6 @@ export async function POST(request: NextRequest) {
         ? Math.round(rawAccuracy)
         : null;
 
-    // 4. Đọc cấu hình tọa độ văn phòng & tính khoảng cách (Geofencing)
     const officeLat = Number(process.env.OFFICE_LAT);
     const officeLng = Number(process.env.OFFICE_LNG);
     const configuredMaxDistance = Number(process.env.MAX_DISTANCE_METERS);
@@ -168,9 +206,7 @@ export async function POST(request: NextRequest) {
         : DEFAULT_MAX_DISTANCE_METERS;
 
     if (!Number.isFinite(officeLat) || !Number.isFinite(officeLng)) {
-      console.error(
-        "Thiếu hoặc sai định dạng OFFICE_LAT / OFFICE_LNG trong .env"
-      );
+      console.error("Thiếu hoặc sai định dạng OFFICE_LAT / OFFICE_LNG trong .env");
       return NextResponse.json(
         {
           error:
@@ -198,15 +234,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 5. Lấy thời gian chuẩn trực tiếp từ Server
     const serverNow = new Date();
     const serverTimeIso = serverNow.toISOString();
     const serverTimeVn = formatVietnamTime(serverNow);
     const normalizedLowerName = cleanedName.toLowerCase();
 
-    const supabase = getSupabaseServerClient();
-
-    // 6. Chống bấm đúp (Anti-duplicate trong vòng 2 phút gần nhất)
     const twoMinutesAgoIso = new Date(
       serverNow.getTime() - DUPLICATE_WINDOW_MS
     ).toISOString();
@@ -222,10 +254,7 @@ export async function POST(request: NextRequest) {
         .limit(1);
 
     if (duplicateCheckError) {
-      console.error(
-        "Supabase anti-duplicate check error:",
-        duplicateCheckError
-      );
+      console.error("Supabase anti-duplicate check error:", duplicateCheckError);
       return NextResponse.json(
         { error: "Không thể kiểm tra lịch sử chấm công gần nhất." },
         { status: 500 }
@@ -242,15 +271,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 7. Lấy User-Agent từ header để đối chiếu thiết bị
     const userAgent = request.headers.get("user-agent") || "Unknown";
 
-    // 8. Lưu bản ghi vào Supabase
     const { data: insertedRecord, error: insertError } = await supabase
       .from("attendance")
       .insert({
+        employee_id: resolvedEmployeeId,
+        employee_code: resolvedEmployeeCode,
         employee_name: cleanedName,
         employee_name_normalized: normalizedLowerName,
+        department_id: resolvedDepartmentId,
+        department: resolvedDepartment,
         action,
         latitude,
         longitude,
@@ -262,7 +293,7 @@ export async function POST(request: NextRequest) {
         created_at: serverTimeIso,
       })
       .select(
-        "id, employee_name, employee_name_normalized, action, latitude, longitude, accuracy, distance_meters, server_time_iso, server_time_vn, user_agent, created_at"
+        "id, employee_id, employee_code, employee_name, employee_name_normalized, department_id, department, action, latitude, longitude, accuracy, distance_meters, server_time_iso, server_time_vn, user_agent, created_at"
       )
       .single();
 
