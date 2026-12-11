@@ -88,63 +88,80 @@ export async function POST(request: NextRequest) {
 
     const supabase = getSupabaseServerClient();
 
-    let resolvedEmployeeId: string | null = null;
-    let resolvedEmployeeCode: string | null =
-      typeof body.employee_code === "string" && body.employee_code.trim()
-        ? normalizeText(body.employee_code)
-        : null;
-    let cleanedName =
+    if (typeof body.employee_id !== "string" || !body.employee_id.trim()) {
+      return NextResponse.json(
+        {
+          error:
+            "Vui lòng chọn nhân viên từ danh sách (chế độ tự nhập đã bị khóa).",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { data: matchedEmployee, error: empError } = await supabase
+      .from("employees")
+      .select("id, employee_code, full_name, department_id, department, is_active")
+      .eq("id", body.employee_id.trim())
+      .maybeSingle();
+
+    if (empError) {
+      console.error("Lookup employee error:", empError);
+      return NextResponse.json(
+        { error: "Không thể xác thực thông tin nhân viên trên máy chủ." },
+        { status: 500 }
+      );
+    }
+
+    if (!matchedEmployee || !matchedEmployee.is_active) {
+      return NextResponse.json(
+        {
+          error:
+            "Nhân viên không tồn tại hoặc đã ngừng hoạt động. Vui lòng chọn lại tên.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const submittedDepartment =
+      typeof body.department === "string" ? normalizeText(body.department) : "";
+    const employeeDepartment = normalizeText(matchedEmployee.department);
+
+    if (
+      submittedDepartment &&
+      submittedDepartment.toLowerCase() !== employeeDepartment.toLowerCase()
+    ) {
+      return NextResponse.json(
+        {
+          error: `Nhân viên "${matchedEmployee.full_name}" thuộc phòng ban "${employeeDepartment}", không trùng khớp với phòng ban "${submittedDepartment}". Vui lòng kiểm tra và chọn lại.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const submittedName =
       typeof body.employee_name === "string"
         ? normalizeText(body.employee_name)
         : "";
-    let resolvedDepartment =
-      typeof body.department === "string" && body.department.trim()
-        ? normalizeText(body.department)
-        : FALLBACK_DEPARTMENT;
-    let resolvedDepartmentId: string | null = null;
+    const employeeFullName = normalizeText(matchedEmployee.full_name);
 
-    if (typeof body.employee_id === "string" && body.employee_id.trim()) {
-      const { data: matchedEmployee, error: empError } = await supabase
-        .from("employees")
-        .select("id, employee_code, full_name, department_id, department, is_active")
-        .eq("id", body.employee_id.trim())
-        .maybeSingle();
-
-      if (empError) {
-        console.error("Lookup employee error:", empError);
-        return NextResponse.json(
-          { error: "Không thể xác thực thông tin nhân viên trên máy chủ." },
-          { status: 500 }
-        );
-      }
-
-      if (!matchedEmployee || !matchedEmployee.is_active) {
-        return NextResponse.json(
-          {
-            error:
-              "Nhân viên không tồn tại hoặc đã ngừng hoạt động. Vui lòng chọn lại tên.",
-          },
-          { status: 400 }
-        );
-      }
-
-      resolvedEmployeeId = matchedEmployee.id;
-      resolvedEmployeeCode = matchedEmployee.employee_code;
-      cleanedName = normalizeText(matchedEmployee.full_name);
-      resolvedDepartmentId = matchedEmployee.department_id ?? null;
-      resolvedDepartment = normalizeText(matchedEmployee.department);
-    } else if (resolvedDepartment) {
-      // Tra department_id nếu phòng ban có trong bảng departments
-      const { data: matchedDept } = await supabase
-        .from("departments")
-        .select("id, name")
-        .ilike("name", resolvedDepartment)
-        .maybeSingle();
-      if (matchedDept) {
-        resolvedDepartmentId = matchedDept.id;
-        resolvedDepartment = matchedDept.name;
-      }
+    if (
+      submittedName &&
+      submittedName.toLowerCase() !== employeeFullName.toLowerCase()
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Tên nhân viên không trùng khớp với danh sách. Vui lòng kiểm tra và chọn lại.",
+        },
+        { status: 400 }
+      );
     }
+
+    const resolvedEmployeeId: string = matchedEmployee.id;
+    const resolvedEmployeeCode: string | null = matchedEmployee.employee_code;
+    const cleanedName = employeeFullName;
+    const resolvedDepartmentId: string | null = matchedEmployee.department_id ?? null;
+    const resolvedDepartment = employeeDepartment || FALLBACK_DEPARTMENT;
 
     if (cleanedName.length < 2) {
       return NextResponse.json(
@@ -247,7 +264,7 @@ export async function POST(request: NextRequest) {
       await supabase
         .from("attendance")
         .select("id, created_at, server_time_vn")
-        .eq("employee_name_normalized", normalizedLowerName)
+        .eq("employee_id", resolvedEmployeeId)
         .eq("action", action)
         .gte("created_at", twoMinutesAgoIso)
         .order("created_at", { ascending: false })
@@ -262,10 +279,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (recentDuplicates && recentDuplicates.length > 0) {
-      const actionLabel = action === "CHECK_IN" ? "CHECK IN" : "CHECK OUT";
+      const actionLabel =
+        action === "CHECK_IN" ? "Giờ Vào (CHECK IN)" : "Giờ Ra (CHECK OUT)";
       return NextResponse.json(
         {
-          error: `Bạn vừa thực hiện ${actionLabel} lúc ${recentDuplicates[0].server_time_vn}. Vui lòng đợi ít nhất 2 phút trước khi bấm lại.`,
+          error: `Hệ thống đã ghi nhận lượt ${actionLabel} của bạn lúc ${recentDuplicates[0].server_time_vn}. Để tránh chấm trùng, vui lòng đợi 2 phút trước khi bấm lại.`,
         },
         { status: 429 }
       );
@@ -307,7 +325,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       {
-        message: `${action === "CHECK_IN" ? "Vào ca" : "Tan ca"} thành công lúc ${serverTimeVn} (cách văn phòng ${distanceMeters}m).`,
+        message: `Chấm ${action === "CHECK_IN" ? "Giờ Vào" : "Giờ Ra"} thành công lúc ${serverTimeVn} (cách văn phòng ${distanceMeters}m).`,
         data: insertedRecord as AttendanceRecord,
       },
       { status: 201 }

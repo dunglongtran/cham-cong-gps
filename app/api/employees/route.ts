@@ -35,25 +35,30 @@ export async function GET() {
 
     const deptNames = (deptRes.data ?? [])
       .map((d: { name: string }) => d.name.trim())
-      .filter(Boolean);
+      .filter((name: string) => {
+        if (!name) return false;
+        const lower = name.toLowerCase();
+        return (
+          lower !== FALLBACK_DEPARTMENT.toLowerCase() &&
+          lower !== "thử việc" &&
+          lower !== "khác" &&
+          !lower.includes("thử việc")
+        );
+      });
 
     const employees = !empRes.error
       ? ((empRes.data as PublicEmployeeItem[]) ?? [])
       : [];
 
-    // Đảm bảo luôn có ít nhất mục mặc định nếu DB chưa seed phòng ban
-    const departments =
-      deptNames.length > 0 ? deptNames : [FALLBACK_DEPARTMENT];
-
     return NextResponse.json({
       employees,
-      departments,
+      departments: deptNames,
     });
   } catch (err) {
     console.error("GET /api/employees unexpected error:", err);
     return NextResponse.json({
       employees: [] as PublicEmployeeItem[],
-      departments: [FALLBACK_DEPARTMENT],
+      departments: [] as string[],
     });
   }
 }

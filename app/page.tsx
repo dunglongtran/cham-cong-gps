@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
   Loader2,
@@ -15,10 +16,9 @@ import {
   Search,
   Trash2,
   User,
-  UserPlus,
   X,
 } from "lucide-react";
-import { DEFAULT_DEPARTMENTS, FALLBACK_DEPARTMENT } from "@/lib/departments";
+import { FALLBACK_DEPARTMENT } from "@/lib/departments";
 import type { AttendanceAction, AttendanceRecord } from "@/lib/supabase";
 
 const NAME_STORAGE_KEY = "attendance_employee_name";
@@ -38,7 +38,6 @@ interface StoredEmployeeProfile {
   employee_code: string | null;
   employee_name: string;
   department: string;
-  is_custom: boolean;
 }
 
 interface ClockDisplay {
@@ -60,6 +59,16 @@ interface MismatchWarningState {
 
 function normalizeCompare(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function isHiddenDepartment(name: string): boolean {
+  const normalized = normalizeCompare(name);
+  return (
+    normalized === normalizeCompare(FALLBACK_DEPARTMENT) ||
+    normalized === "thử việc" ||
+    normalized === "khác" ||
+    normalized.includes("thử việc")
+  );
 }
 
 function getVietnamClock(): ClockDisplay {
@@ -98,7 +107,7 @@ function getGeolocationErrorMessage(error: GeolocationPositionError): string {
 
 export default function AttendancePage() {
   const [clock, setClock] = useState<ClockDisplay | null>(null);
-  const [departments, setDepartments] = useState<string[]>(DEFAULT_DEPARTMENTS);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [employees, setEmployees] = useState<PublicEmployeeItem[]>([]);
   const [isLoadingDirectory, setIsLoadingDirectory] = useState<boolean>(true);
 
@@ -107,7 +116,6 @@ export default function AttendancePage() {
   const [selectedEmployeeCode, setSelectedEmployeeCode] = useState<string | null>(null);
   const [employeeName, setEmployeeName] = useState<string>("");
   const [employeeSearch, setEmployeeSearch] = useState<string>("");
-  const [isCustomEntry, setIsCustomEntry] = useState<boolean>(false);
 
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -137,25 +145,18 @@ export default function AttendancePage() {
       const rawProfile = localStorage.getItem(PROFILE_STORAGE_KEY);
       if (rawProfile) {
         savedProfile = JSON.parse(rawProfile) as StoredEmployeeProfile;
-      } else {
-        const legacyName = localStorage.getItem(NAME_STORAGE_KEY);
-        if (legacyName) {
-          savedProfile = {
-            employee_id: null,
-            employee_code: null,
-            employee_name: legacyName,
-            department: FALLBACK_DEPARTMENT,
-            is_custom: true,
-          };
-        }
       }
 
-      if (savedProfile) {
-        setSelectedDepartment(savedProfile.department || FALLBACK_DEPARTMENT);
-        setSelectedEmployeeId(savedProfile.employee_id ?? null);
-        setSelectedEmployeeCode(savedProfile.employee_code ?? null);
-        setEmployeeName(savedProfile.employee_name || "");
-        setIsCustomEntry(Boolean(savedProfile.is_custom));
+      if (savedProfile && savedProfile.employee_id) {
+        const dept = savedProfile.department || "";
+        if (dept && !isHiddenDepartment(dept)) {
+          setSelectedDepartment(dept);
+          setSelectedEmployeeId(savedProfile.employee_id);
+          setSelectedEmployeeCode(savedProfile.employee_code ?? null);
+          setEmployeeName(savedProfile.employee_name || "");
+        }
+      } else if (savedProfile?.department && !isHiddenDepartment(savedProfile.department)) {
+        setSelectedDepartment(savedProfile.department);
       }
 
       const savedHistory = localStorage.getItem(HISTORY_STORAGE_KEY);
@@ -177,11 +178,12 @@ export default function AttendancePage() {
           departments?: string[];
         };
 
-        const loadedEmployees = data.employees ?? [];
-        const loadedDepartments =
-          data.departments && data.departments.length > 0
-            ? data.departments
-            : DEFAULT_DEPARTMENTS;
+        const loadedEmployees = (data.employees ?? []).filter(
+          (e) => !isHiddenDepartment(e.department)
+        );
+        const loadedDepartments = (data.departments ?? []).filter(
+          (d) => !isHiddenDepartment(d)
+        );
 
         setEmployees(loadedEmployees);
         setDepartments(loadedDepartments);
@@ -193,20 +195,17 @@ export default function AttendancePage() {
             setSelectedEmployeeCode(fresh.employee_code);
             setEmployeeName(fresh.full_name);
             setSelectedDepartment(fresh.department);
-            setIsCustomEntry(false);
             persistProfile({
               employee_id: fresh.id,
               employee_code: fresh.employee_code,
               employee_name: fresh.full_name,
               department: fresh.department,
-              is_custom: false,
             });
           } else {
             setSelectedEmployeeId(null);
-            setIsCustomEntry(true);
+            setSelectedEmployeeCode(null);
+            setEmployeeName("");
           }
-        } else if (!savedProfile && loadedEmployees.length === 0) {
-          setIsCustomEntry(true);
         }
       } catch {
         // Fallback giữ danh sách phòng ban mặc định
@@ -237,41 +236,17 @@ export default function AttendancePage() {
   const handleDepartmentChange = (dept: string) => {
     setSelectedDepartment(dept);
     setEmployeeSearch("");
+    setSelectedEmployeeId(null);
+    setSelectedEmployeeCode(null);
+    setEmployeeName("");
     setFeedback(null);
 
-    if (!dept) {
-      setSelectedEmployeeId(null);
-      setSelectedEmployeeCode(null);
-      setEmployeeName("");
-      setIsCustomEntry(false);
-      return;
-    }
-
-    const deptHasEmployees = employees.some((e) => e.department === dept);
-    if (!deptHasEmployees) {
-      setSelectedEmployeeId(null);
-      setSelectedEmployeeCode(null);
-      setIsCustomEntry(true);
-      persistProfile({
-        employee_id: null,
-        employee_code: null,
-        employee_name: employeeName,
-        department: dept,
-        is_custom: true,
-      });
-    } else {
-      setSelectedEmployeeId(null);
-      setSelectedEmployeeCode(null);
-      setEmployeeName("");
-      setIsCustomEntry(false);
-      persistProfile({
-        employee_id: null,
-        employee_code: null,
-        employee_name: "",
-        department: dept,
-        is_custom: false,
-      });
-    }
+    persistProfile({
+      employee_id: null,
+      employee_code: null,
+      employee_name: "",
+      department: dept,
+    });
   };
 
   const handleSelectEmployee = (empId: string) => {
@@ -287,7 +262,6 @@ export default function AttendancePage() {
     setSelectedEmployeeCode(matched.employee_code);
     setEmployeeName(matched.full_name);
     setSelectedDepartment(matched.department);
-    setIsCustomEntry(false);
     setFeedback(null);
 
     persistProfile({
@@ -295,36 +269,6 @@ export default function AttendancePage() {
       employee_code: matched.employee_code,
       employee_name: matched.full_name,
       department: matched.department,
-      is_custom: false,
-    });
-  };
-
-  const handleCustomNameChange = (value: string) => {
-    setSelectedEmployeeId(null);
-    setSelectedEmployeeCode(null);
-    setEmployeeName(value);
-    setIsCustomEntry(true);
-
-    persistProfile({
-      employee_id: null,
-      employee_code: null,
-      employee_name: value,
-      department: selectedDepartment,
-      is_custom: true,
-    });
-  };
-
-  const toggleCustomMode = (custom: boolean) => {
-    setSelectedEmployeeId(null);
-    setSelectedEmployeeCode(null);
-    setEmployeeName("");
-    setIsCustomEntry(custom);
-    persistProfile({
-      employee_id: null,
-      employee_code: null,
-      employee_name: "",
-      department: selectedDepartment,
-      is_custom: custom,
     });
   };
 
@@ -372,14 +316,12 @@ export default function AttendancePage() {
       employeeCode: string | null;
       employeeName: string;
       department: string;
-      isCustom: boolean;
     }
   ) => {
     const targetEmployeeId = override ? override.employeeId : selectedEmployeeId;
     const targetEmployeeCode = override ? override.employeeCode : selectedEmployeeCode;
     const targetName = override ? override.employeeName : employeeName.trim().replace(/\s+/g, " ");
     const targetDepartment = override ? override.department : selectedDepartment;
-    const targetIsCustom = override ? override.isCustom : isCustomEntry || !targetEmployeeId;
 
     setIsSubmitting(true);
     setActiveAction(action);
@@ -424,7 +366,6 @@ export default function AttendancePage() {
         employee_code: targetEmployeeCode,
         employee_name: targetName,
         department: targetDepartment,
-        is_custom: targetIsCustom,
       });
 
       if (result.data) saveRecordToLocalHistory(result.data);
@@ -465,48 +406,48 @@ export default function AttendancePage() {
       return;
     }
 
-    const cleanedName = employeeName.trim().replace(/\s+/g, " ");
-    if (cleanedName.length < 2) {
+    if (isLoadingDirectory) {
       setFeedback({
         type: "error",
-        message: "Vui lòng chọn hoặc nhập Họ tên / Mã nhân viên (tối thiểu 2 ký tự) trước khi chấm công.",
+        message: "Đang tải danh sách nhân sự, vui lòng đợi trong giây lát.",
       });
       return;
     }
 
-    if (employees.length > 0) {
-      const normDept = normalizeCompare(selectedDepartment);
-      if (selectedEmployeeId) {
-        const byId = employees.find((e) => e.id === selectedEmployeeId);
-        if (byId && normalizeCompare(byId.department) !== normDept) {
-          setMismatchWarning({
-            action,
-            selectedDepartment,
-            enteredName: cleanedName,
-            matchedEmployee: byId,
-          });
-          return;
-        }
-      } else {
-        const normName = normalizeCompare(cleanedName);
-        const nameMatches = employees.filter(
-          (e) =>
-            normalizeCompare(e.full_name) === normName ||
-            (e.employee_code && normalizeCompare(e.employee_code) === normName)
-        );
-        if (
-          nameMatches.length > 0 &&
-          !nameMatches.some((e) => normalizeCompare(e.department) === normDept)
-        ) {
-          setMismatchWarning({
-            action,
-            selectedDepartment,
-            enteredName: cleanedName,
-            matchedEmployee: nameMatches[0],
-          });
-          return;
-        }
-      }
+    const cleanedName = employeeName.trim().replace(/\s+/g, " ");
+    if (!selectedEmployeeId || cleanedName.length < 2) {
+      setFeedback({
+        type: "error",
+        message: "Vui lòng chọn Họ tên / Mã nhân viên từ danh sách trước khi chấm công.",
+      });
+      return;
+    }
+
+    const matchedEmployee = employees.find((e) => e.id === selectedEmployeeId);
+    if (!matchedEmployee) {
+      setSelectedEmployeeId(null);
+      setSelectedEmployeeCode(null);
+      setEmployeeName("");
+      setFeedback({
+        type: "error",
+        message: "Nhân viên đã chọn không còn trong danh sách. Vui lòng kiểm tra và chọn lại.",
+      });
+      return;
+    }
+
+    const normDept = normalizeCompare(selectedDepartment);
+    const normName = normalizeCompare(cleanedName);
+    if (
+      normalizeCompare(matchedEmployee.department) !== normDept ||
+      normalizeCompare(matchedEmployee.full_name) !== normName
+    ) {
+      setMismatchWarning({
+        action,
+        selectedDepartment,
+        enteredName: cleanedName,
+        matchedEmployee,
+      });
+      return;
     }
 
     await submitAttendance(action);
@@ -547,35 +488,29 @@ export default function AttendancePage() {
                 value={selectedDepartment}
                 onChange={(e) => handleDepartmentChange(e.target.value)}
                 disabled={isSubmitting}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-11 pr-4 text-base text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60"
+                className="w-full appearance-none rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-11 pr-11 text-base text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60"
               >
-                <option value="">-- Chọn phòng ban / bộ phận --</option>
+                <option value="">
+                  {isLoadingDirectory && departments.length === 0
+                    ? "-- Đang tải phòng ban / bộ phận... --"
+                    : "-- Chọn phòng ban / bộ phận --"}
+                </option>
                 {departments.map((dept) => (
                   <option key={dept} value={dept}>{dept}</option>
                 ))}
               </select>
+              <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" />
             </div>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label
-                htmlFor={!isCustomEntry && hasEmployeesInDepartment ? "employee-select" : "employee-name"}
+                htmlFor="employee-select"
                 className="block text-sm font-semibold text-slate-700"
               >
                 Họ tên / Mã nhân viên
               </label>
-              {hasEmployeesInDepartment && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => toggleCustomMode(!isCustomEntry)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline disabled:opacity-50"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  {isCustomEntry ? "Chọn từ danh sách" : "Chưa có tên? Tự nhập"}
-                </button>
-              )}
             </div>
 
             {!selectedDepartment ? (
@@ -585,12 +520,30 @@ export default function AttendancePage() {
                   id="employee-select"
                   value=""
                   disabled
-                  className="w-full rounded-xl border border-slate-200 bg-slate-100 py-3.5 pl-11 pr-4 text-base text-slate-500 cursor-not-allowed"
+                  className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-100 py-3.5 pl-11 pr-11 text-base text-slate-500 cursor-not-allowed"
                 >
                   <option value="">-- Vui lòng chọn phòng ban trước --</option>
                 </select>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
               </div>
-            ) : !isCustomEntry && hasEmployeesInDepartment ? (
+            ) : !hasEmployeesInDepartment ? (
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                <select
+                  id="employee-select"
+                  value=""
+                  disabled
+                  className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-100 py-3.5 pl-11 pr-11 text-base text-slate-500 cursor-not-allowed"
+                >
+                  <option value="">
+                    {isLoadingDirectory
+                      ? "-- Đang tải danh sách nhân sự... --"
+                      : "-- Phòng ban này chưa có nhân viên --"}
+                  </option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+              </div>
+            ) : (
               <div className="space-y-2">
                 {employees.filter((e) => e.department === selectedDepartment).length > 8 && (
                   <div className="relative">
@@ -613,7 +566,7 @@ export default function AttendancePage() {
                     value={selectedEmployeeId ?? ""}
                     onChange={(e) => handleSelectEmployee(e.target.value)}
                     disabled={isSubmitting || isLoadingDirectory}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-11 pr-4 text-base text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60"
+                    className="w-full appearance-none rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-11 pr-11 text-base text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60"
                   >
                     <option value="">-- Chọn tên của bạn --</option>
                     {filteredEmployees.map((emp) => (
@@ -622,21 +575,8 @@ export default function AttendancePage() {
                       </option>
                     ))}
                   </select>
+                  <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" />
                 </div>
-              </div>
-            ) : (
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="employee-name"
-                  type="text"
-                  value={employeeName}
-                  onChange={(e) => handleCustomNameChange(e.target.value)}
-                  disabled={isSubmitting}
-                  placeholder="VD: Nguyễn Văn A"
-                  autoComplete="name"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-11 pr-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60"
-                />
               </div>
             )}
 
@@ -659,7 +599,7 @@ export default function AttendancePage() {
               ) : (
                 <LogIn className="h-5 w-5" />
               )}
-              <span>CHECK IN (Vào ca)</span>
+              <span>CHECK IN <br /> (Giờ Vào)</span>
             </button>
 
             <button
@@ -673,7 +613,7 @@ export default function AttendancePage() {
               ) : (
                 <LogOut className="h-5 w-5" />
               )}
-              <span>CHECK OUT (Tan ca)</span>
+              <span>CHECK OUT <br /> (Giờ Ra)</span>
             </button>
           </div>
 
@@ -806,7 +746,7 @@ export default function AttendancePage() {
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <h3 id="mismatch-dialog-title" className="text-base font-bold text-slate-900">
-                  Phòng ban chưa trùng khớp
+                  Tên và phòng ban chưa trùng khớp
                 </h3>
               </div>
               <button
@@ -820,10 +760,18 @@ export default function AttendancePage() {
             </div>
 
             <p className="text-sm text-slate-600 leading-relaxed">
-              Nhân viên <strong className="text-slate-900">{mismatchWarning.matchedEmployee.full_name}</strong> hiện thuộc <strong className="text-emerald-700">{mismatchWarning.matchedEmployee.department}</strong>, không trùng khớp với phòng ban bạn đang chọn (<strong className="text-amber-700">{mismatchWarning.selectedDepartment}</strong>).
+              Nhân viên <strong className="text-slate-900">{mismatchWarning.matchedEmployee.full_name}</strong> hiện thuộc <strong className="text-emerald-700">{mismatchWarning.matchedEmployee.department}</strong>, không trùng khớp với phòng ban bạn đang chọn (<strong className="text-amber-700">{mismatchWarning.selectedDepartment}</strong>). Vui lòng kiểm tra và chọn lại thông tin cho chính xác.
             </p>
 
             <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMismatchWarning(null)}
+                className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800"
+              >
+                Kiểm tra và chọn lại
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -833,42 +781,18 @@ export default function AttendancePage() {
                   setSelectedEmployeeId(matched.id);
                   setSelectedEmployeeCode(matched.employee_code);
                   setEmployeeName(matched.full_name);
-                  setIsCustomEntry(false);
                   setMismatchWarning(null);
                   void submitAttendance(targetAction, {
                     employeeId: matched.id,
                     employeeCode: matched.employee_code,
                     employeeName: matched.full_name,
                     department: matched.department,
-                    isCustom: false,
                   });
                 }}
-                className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Đổi sang {mismatchWarning.matchedEmployee.department} & {mismatchWarning.action === "CHECK_IN" ? "CHECK IN" : "CHECK OUT"}
               </button>
-
-              <button
-                type="button"
-                onClick={() => setMismatchWarning(null)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Đóng, để tôi chọn lại
-              </button>
-
-              {!selectedEmployeeId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetAction = mismatchWarning.action;
-                    setMismatchWarning(null);
-                    void submitAttendance(targetAction);
-                  }}
-                  className="w-full pt-1 text-center text-xs font-medium text-slate-500 hover:text-slate-700 hover:underline"
-                >
-                  Trùng tên người khác? Vẫn tiếp tục với phòng {mismatchWarning.selectedDepartment}
-                </button>
-              )}
             </div>
           </div>
         </div>
